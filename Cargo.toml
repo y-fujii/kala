@@ -1,0 +1,19 @@
+[package]
+name = "kala"
+edition = "2024"
+
+[profile.dev]
+incremental = false
+
+[profile.dev.package."*"]
+overflow-checks = false
+debug = false
+opt-level = 1
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true
+
+[dependencies]
+libc = "*"
