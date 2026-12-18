@@ -1,19 +1,22 @@
+#cargo-features = ["panic-immediate-abort"]
+
 [package]
 name = "kala"
 edition = "2024"
 
 [profile.dev]
+debug = "line-tables-only"
 incremental = false
 
 [profile.dev.package."*"]
-overflow-checks = false
-debug = false
+debug = "none"
 opt-level = 1
 
 [profile.release]
 codegen-units = 1
 lto = true
 strip = true
+#panic = "immediate-abort"
 
 [dependencies]
-libc = "*"
+libc = { version = "*", default-features = false }

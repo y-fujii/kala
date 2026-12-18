@@ -24,6 +24,10 @@ impl Editor {
         let mut line = Vec::new();
         let mut state = State::Normal;
         'outer: loop {
+            io::stdout().write_all(b"\r\x1b[K| ")?;
+            io::stdout().write_all(&line)?;
+            io::stdout().flush()?;
+
             let mut buf = [0; 16];
             let len = io::stdin().read(&mut buf)?;
             for c in &buf[0..len] {
@@ -45,9 +49,6 @@ impl Editor {
                     },
                 }
             }
-            io::stdout().write_all(b"\r\x1b[K")?;
-            io::stdout().write_all(&line)?;
-            io::stdout().flush()?;
         }
 
         io::stdout().write_all(b"\n")?;

@@ -4,6 +4,7 @@ mod lexer;
 mod parser;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut evaluator = eval::Evaluator::new()?;
     loop {
         let mut editor = editor::Editor::new();
         let line = editor.readline()?;
@@ -11,7 +12,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             eprintln!("Syntax error.");
             continue;
         };
-        eval::eval(&ast).ok();
+        dbg!(&ast);
+        evaluator.eval(&ast).ok();
     }
     //Ok(())
 }
