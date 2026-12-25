@@ -18,14 +18,10 @@ pub enum Stmt {
 pub fn parse(input: &[u8]) -> Option<Box<Stmt>> {
     let mut lexer = lexer::Lexer::new(input);
     let stmt = parse_redir_out(&mut lexer);
-    // XXX
-    /*
     match lexer.peek() {
         Token::End => stmt,
         _ => None,
     }
-    */
-    stmt
 }
 
 // stmt_redir_out := stmt_redir_out "|>>" expr

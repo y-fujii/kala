@@ -51,7 +51,7 @@ impl<'a> Lexer<'a> {
             b"|>" => Token::RedirO,
             b">|" => Token::RedirI,
             b"" => Token::End,
-            s => Token::Word(s.into())
+            s => Token::Word(s.into()),
         }
     }
 

@@ -13,7 +13,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             continue;
         };
         dbg!(&ast);
-        evaluator.eval(&ast).ok();
+        if let Err(err) = evaluator.eval(&ast) {
+            eprintln!("{}", err);
+        }
     }
     //Ok(())
 }

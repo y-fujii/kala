@@ -1,11 +1,14 @@
+use crate::parser::Stmt;
 use crate::*;
-use std::os::unix::ffi::OsStrExt;
-use std::{cmp, env, error, ffi, path, process};
+use std::os::{fd::FromRawFd, unix::ffi::OsStrExt};
+use std::{cmp, env, error, ffi, fs, path, process};
 
 pub struct Evaluator {
     cd_stack: Vec<path::PathBuf>, // cd_stack.len() >= 1.
     cd_index: usize,
 }
+
+struct Stdios(process::Stdio, process::Stdio, process::Stdio);
 
 impl Evaluator {
     pub fn new() -> Result<Evaluator, Box<dyn error::Error>> {
@@ -16,15 +19,40 @@ impl Evaluator {
         })
     }
 
-    pub fn eval(&mut self, stmt: &parser::Stmt) -> Result<(), Box<dyn error::Error>> {
+    pub fn eval(&mut self, stmt: &Stmt) -> Result<(), Box<dyn error::Error>> {
+        let stdios = Stdios(
+            unsafe { process::Stdio::from_raw_fd(libc::dup(0)) },
+            unsafe { process::Stdio::from_raw_fd(libc::dup(1)) },
+            unsafe { process::Stdio::from_raw_fd(libc::dup(2)) },
+        );
+        self.eval_stmt(stmt, stdios)
+    }
+
+    fn eval_stmt(&mut self, stmt: &Stmt, mut stdios: Stdios) -> Result<(), Box<dyn error::Error>> {
         match stmt {
-            parser::Stmt::Command(cmd, args) => self.eval_command(cmd, args),
-            parser::Stmt::Redir(stmt, _, _) => self.eval(stmt),
-            parser::Stmt::Empty => Ok(()),
+            Stmt::Command(cmd, args) => self.eval_command(cmd, args, stdios),
+            Stmt::Redir(stmt, path, mode) => {
+                let path = ffi::OsStr::from_bytes(path);
+                match mode {
+                    parser::RedirMode::In => stdios.0 = fs::File::open(path)?.into(),
+                    parser::RedirMode::Out => stdios.1 = fs::File::create(path)?.into(),
+                    parser::RedirMode::Append => {
+                        stdios.1 = fs::File::options()
+                            .append(true)
+                            .create(true)
+                            .open(path)?
+                            .into()
+                    }
+                };
+                self.eval_stmt(stmt, stdios)
+            }
+            Stmt::Empty => Ok(()),
         }
     }
 
-    fn eval_command(&mut self, cmd: &[u8], args: &[Vec<u8>]) -> Result<(), Box<dyn error::Error>> {
+    fn eval_command(
+        &mut self, cmd: &[u8], args: &[Vec<u8>], stdios: Stdios,
+    ) -> Result<(), Box<dyn error::Error>> {
         // XXX: remove later.
         match cmd {
             b"cd" => {
@@ -49,6 +77,9 @@ impl Evaluator {
                 for arg in args {
                     proc.arg(ffi::OsStr::from_bytes(arg));
                 }
+                proc.stdin(stdios.0);
+                proc.stdout(stdios.1);
+                proc.stderr(stdios.2);
                 if let Ok(mut child) = proc.spawn() {
                     child.wait()?;
                 }
