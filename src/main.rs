@@ -12,7 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             eprintln!("Syntax error.");
             continue;
         };
-        //dbg!(&ast);
+        dbg!(&ast);
         evaluator.eval(&ast).ok();
     }
     //Ok(())

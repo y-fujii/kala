@@ -1,59 +1,78 @@
+#[derive(Debug)]
+pub enum Token {
+    Word(Vec<u8>),
+    RedirI,
+    RedirO,
+    RedirA,
+    End,
+    Invalid,
+}
+
 pub struct Lexer<'a> {
-    input: &'a str,
+    input: &'a [u8],
     index: usize,
 }
 
 impl<'a> Lexer<'a> {
-    pub fn new(input: &'a str) -> Self {
+    pub fn new(input: &'a [u8]) -> Self {
         Lexer {
             input: input,
             index: 0,
         }
     }
 
-    pub fn get_str(&mut self) -> Option<&str> {
-        self.skip_whitespace();
+    pub fn peek(&mut self) -> Token {
+        let index = self.index;
+        let token = self.next();
+        self.index = index;
+        token
+    }
 
-        //if let Some(b'"') = self.input.get(self.index) {
-        if self.input[self.index..].starts_with("\"") {
-            for (i, c) in self.input[self.index + 1..].char_indices() {
-                if c == '"' {
-                    let s = &self.input[self.index + 1..self.index + i + 1];
-                    self.index += i + 1;
-                    return Some(s);
+    pub fn next(&mut self) -> Token {
+        self.skip_space();
+
+        if let Some(b'"') = self.peek_char() {
+            self.index += 1;
+            let bgn = self.index;
+            loop {
+                match self.peek_char() {
+                    Some(b'"') => break,
+                    None => return Token::Invalid,
+                    _ => self.index += 1,
                 }
             }
-            None
-        } else if !self.is_eof() {
-            for (i, c) in self.input[self.index..].char_indices() {
-                if c.is_ascii_whitespace() {
-                    let s = &self.input[self.index..self.index + i];
-                    self.index += i;
-                    return Some(s);
-                }
-            }
-            let s = &self.input[self.index..];
-            self.index = self.input.len();
-            Some(s)
-        } else {
-            None
+            let word = self.input[bgn..self.index].into();
+            self.index += 1;
+            return Token::Word(word);
+        }
+
+        match self.get_word() {
+            b"|>>" => Token::RedirA,
+            b"|>" => Token::RedirO,
+            b">|" => Token::RedirI,
+            b"" => Token::End,
+            s => Token::Word(s.into())
         }
     }
 
-    pub fn is_eof(&self) -> bool {
-        self.index >= self.input.len()
-    }
-
-    fn is_whitespace(&self) -> bool {
-        match self.input[self.index..].chars().next() {
-            Some(' ') | Some('\t') => true,
-            _ => false,
-        }
-    }
-
-    fn skip_whitespace(&mut self) {
-        while self.is_whitespace() {
+    fn get_word(&mut self) -> &'a [u8] {
+        let bgn = self.index;
+        while let Some(c) = self.peek_char() {
+            if let b' ' | b'\t' | b'\n' = c {
+                break;
+            }
             self.index += 1;
         }
+        &self.input[bgn..self.index]
+    }
+
+    fn skip_space(&mut self) {
+        while let Some(b' ' | b'\t') = self.peek_char() {
+            self.index += 1;
+        }
+    }
+
+    fn peek_char(&self) -> Option<u8> {
+        self.input.get(self.index).copied()
     }
 }

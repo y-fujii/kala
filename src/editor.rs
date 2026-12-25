@@ -29,7 +29,7 @@ impl Editor {
         }
     }
 
-    pub fn readline(&mut self) -> io::Result<String> {
+    pub fn readline(&mut self) -> io::Result<Vec<u8>> {
         let mut state = InputState::Normal;
         'outer: loop {
             io::stdout().write_all(b"\r\x1b[K| ")?;
@@ -75,10 +75,10 @@ impl Editor {
             self.history.push(buffer.clone());
         }
 
-        Ok(String::from_utf8_lossy_owned(buffer))
+        Ok(buffer)
     }
 
-    fn buffer<'a>(&'a self) -> &'a Vec<u8> {
+    fn buffer(&self) -> &Vec<u8> {
         if self.cursor_y == 0 {
             &self.buffer
         } else {
