@@ -4,6 +4,7 @@ pub enum Token {
     RedirI,
     RedirO,
     RedirA,
+    Pipe,
     End,
     Invalid,
 }
@@ -50,6 +51,7 @@ impl<'a> Lexer<'a> {
             b"|>>" => Token::RedirA,
             b"|>" => Token::RedirO,
             b">|" => Token::RedirI,
+            b"|" => Token::Pipe,
             b"" => Token::End,
             s => Token::Word(s.into()),
         }

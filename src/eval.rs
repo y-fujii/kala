@@ -1,35 +1,42 @@
 use crate::parser::Stmt;
 use crate::*;
 use std::os::{fd::FromRawFd, unix::ffi::OsStrExt};
-use std::{cmp, env, error, ffi, fs, path, process};
+use std::{cmp, env, error, ffi, fs, io, os::fd, path, process, sync, thread};
 
 pub struct Evaluator {
-    cd_stack: Vec<path::PathBuf>, // cd_stack.len() >= 1.
-    cd_index: usize,
+    dir_stack: sync::Mutex<DirStack>,
 }
 
-struct Stdios(process::Stdio, process::Stdio, process::Stdio);
+struct DirStack {
+    stack: Vec<path::PathBuf>, // stack.len() >= 1.
+    index: usize,
+}
+
+struct Stdios(fd::OwnedFd, fd::OwnedFd, fd::OwnedFd);
 
 impl Evaluator {
     pub fn new() -> Result<Evaluator, Box<dyn error::Error>> {
         let cwd = env::current_dir()?;
         Ok(Evaluator {
-            cd_stack: vec![cwd],
-            cd_index: 0,
+            dir_stack: sync::Mutex::new(DirStack {
+                stack: vec![cwd],
+                index: 0,
+            }),
         })
     }
 
     pub fn eval(&mut self, stmt: &Stmt) -> Result<(), Box<dyn error::Error>> {
         let stdios = Stdios(
-            unsafe { process::Stdio::from_raw_fd(libc::dup(0)) },
-            unsafe { process::Stdio::from_raw_fd(libc::dup(1)) },
-            unsafe { process::Stdio::from_raw_fd(libc::dup(2)) },
+            unsafe { fd::OwnedFd::from_raw_fd(libc::dup(0)) },
+            unsafe { fd::OwnedFd::from_raw_fd(libc::dup(1)) },
+            unsafe { fd::OwnedFd::from_raw_fd(libc::dup(2)) },
         );
         self.eval_stmt(stmt, stdios)
     }
 
-    fn eval_stmt(&mut self, stmt: &Stmt, mut stdios: Stdios) -> Result<(), Box<dyn error::Error>> {
+    fn eval_stmt(&self, stmt: &Stmt, mut stdios: Stdios) -> Result<(), Box<dyn error::Error>> {
         match stmt {
+            Stmt::Empty => Ok(()),
             Stmt::Command(cmd, args) => self.eval_command(cmd, args, stdios),
             Stmt::Redir(stmt, path, mode) => {
                 let path = ffi::OsStr::from_bytes(path);
@@ -46,31 +53,46 @@ impl Evaluator {
                 };
                 self.eval_stmt(stmt, stdios)
             }
-            Stmt::Empty => Ok(()),
+            Stmt::Pipe(lhs, rhs) => {
+                let (rx, tx) = io::pipe()?;
+                let lhs_stdios = Stdios(stdios.0, tx.into(), stdios.2.try_clone()?);
+                let rhs_stdios = Stdios(rx.into(), stdios.1, stdios.2);
+                thread::scope(|s| {
+                    // XXX: error handling.
+                    s.spawn(|| {
+                        self.eval_stmt(lhs, lhs_stdios).ok();
+                    });
+                    self.eval_stmt(rhs, rhs_stdios)
+                })
+            }
         }
     }
 
     fn eval_command(
-        &mut self, cmd: &[u8], args: &[Vec<u8>], stdios: Stdios,
+        &self, cmd: &[u8], args: &[Vec<u8>], stdios: Stdios,
     ) -> Result<(), Box<dyn error::Error>> {
         // XXX: remove later.
         match cmd {
             b"cd" => {
-                self.cd_stack.truncate(self.cd_index + 1);
+                let mut dirs = self.dir_stack.lock().unwrap();
+                let index = dirs.index;
+                dirs.stack.truncate(index + 1);
                 let cwd = env::current_dir()?;
                 for arg in args {
-                    self.cd_stack.push(cwd.join(ffi::OsStr::from_bytes(arg)));
+                    dirs.stack.push(cwd.join(ffi::OsStr::from_bytes(arg)));
                 }
-                self.cd_index = self.cd_stack.len() - 1;
-                set_current_dir(&self.cd_stack[self.cd_index])?;
+                dirs.index = dirs.stack.len() - 1;
+                set_current_dir(&dirs.stack[dirs.index])?;
             }
             b"pd" => {
-                self.cd_index = cmp::max(self.cd_index, 1) - 1;
-                set_current_dir(&self.cd_stack[self.cd_index])?;
+                let mut dirs = self.dir_stack.lock().unwrap();
+                dirs.index = cmp::max(dirs.index, 1) - 1;
+                set_current_dir(&dirs.stack[dirs.index])?;
             }
             b"nd" => {
-                self.cd_index = cmp::min(self.cd_index + 1, self.cd_stack.len() - 1);
-                set_current_dir(&self.cd_stack[self.cd_index])?;
+                let mut dirs = self.dir_stack.lock().unwrap();
+                dirs.index = cmp::min(dirs.index + 1, dirs.stack.len() - 1);
+                set_current_dir(&dirs.stack[dirs.index])?;
             }
             _ => {
                 let mut proc = process::Command::new(ffi::OsStr::from_bytes(cmd));
@@ -80,9 +102,7 @@ impl Evaluator {
                 proc.stdin(stdios.0);
                 proc.stdout(stdios.1);
                 proc.stderr(stdios.2);
-                if let Ok(mut child) = proc.spawn() {
-                    child.wait()?;
-                }
+                proc.spawn()?.wait()?;
             }
         }
         Ok(())

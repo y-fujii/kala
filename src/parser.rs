@@ -13,14 +13,29 @@ pub enum Stmt {
     Empty,
     Command(Vec<u8>, Vec<Vec<u8>>),
     Redir(Box<Stmt>, Vec<u8>, RedirMode),
+    Pipe(Box<Stmt>, Box<Stmt>),
 }
 
 pub fn parse(input: &[u8]) -> Option<Box<Stmt>> {
     let mut lexer = lexer::Lexer::new(input);
-    let stmt = parse_redir_out(&mut lexer);
+    let stmt = parse_pipe(&mut lexer);
     match lexer.peek() {
         Token::End => stmt,
         _ => None,
+    }
+}
+
+// stmt_pipe := stmt_redir_out "|" stmt_pipe
+//            | stmt_redir_out
+fn parse_pipe(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
+    let lhs = parse_redir_out(lexer)?;
+    match lexer.peek() {
+        Token::Pipe => {
+            lexer.next();
+            let rhs = parse_pipe(lexer)?;
+            Some(Box::new(Stmt::Pipe(lhs, rhs)))
+        }
+        _ => Some(lhs),
     }
 }
 
@@ -28,9 +43,7 @@ pub fn parse(input: &[u8]) -> Option<Box<Stmt>> {
 //                 | stmt_redir_out "|>" expr
 //                 | stmt_redir_in
 fn parse_redir_out(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
-    let Some(mut stmt) = parse_redir_in(lexer) else {
-        return None;
-    };
+    let mut stmt = parse_redir_in(lexer)?;
     loop {
         match lexer.peek() {
             Token::RedirA => {
@@ -47,9 +60,7 @@ fn parse_redir_out(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
                 };
                 stmt = Box::new(Stmt::Redir(stmt, rhs, RedirMode::Out))
             }
-            _ => {
-                return Some(stmt);
-            }
+            _ => return Some(stmt),
         }
     }
 }
@@ -57,9 +68,7 @@ fn parse_redir_out(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
 // stmt_redir_in := expr ">|" stmt_redir_in
 //                | stmt_command
 fn parse_redir_in(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
-    let Some(lhs) = parse_command(lexer) else {
-        return None;
-    };
+    let lhs = parse_command(lexer)?;
     match lexer.peek() {
         Token::RedirI => {
             lexer.next();
@@ -69,9 +78,7 @@ fn parse_redir_in(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
             if rest.len() > 0 {
                 return None;
             }
-            let Some(rhs) = parse_redir_in(lexer) else {
-                return None;
-            };
+            let rhs = parse_redir_in(lexer)?;
             Some(Box::new(Stmt::Redir(rhs, lhs, RedirMode::In)))
         }
         _ => Some(lhs),
