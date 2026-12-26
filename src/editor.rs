@@ -20,17 +20,9 @@ enum InputState {
     Csi,
 }
 
-extern "C" fn handle_signal(_: i32) {}
-
 impl Editor {
     pub fn new() -> io::Result<Self> {
         unsafe {
-            let sa = libc::sigaction {
-                sa_sigaction: handle_signal as *const () as usize,
-                ..mem::zeroed()
-            };
-            util::check_syscall(libc::sigaction(libc::SIGINT, &sa, ptr::null_mut()))?;
-
             let mut termios = mem::zeroed();
             util::check_syscall(libc::tcgetattr(0, &mut termios))?;
             termios.c_lflag &= !(libc::ICANON | libc::ECHO);

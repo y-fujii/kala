@@ -3,10 +3,25 @@ mod eval;
 mod lexer;
 mod parser;
 mod util;
-use std::{env, error, ffi, io, mem, ptr};
-use std::{io::Read, io::Write, os::unix::ffi::OsStrExt};
+use std::{env, error, ffi, io, mem, os::fd};
+use std::{io::Read, io::Write, os::fd::FromRawFd, os::fd::IntoRawFd, os::unix::ffi::OsStrExt};
+
+static mut PIPE_FD: fd::RawFd = -1;
+
+fn on_parent_sigint(_: i32) {}
+
+fn on_child_sigtstp(_: i32) {
+    unsafe {
+        libc::close(PIPE_FD);
+        libc::raise(libc::SIGSTOP);
+    };
+}
 
 fn main() -> Result<(), Box<dyn error::Error>> {
+    util::sigaction_simple(libc::SIGINT, on_parent_sigint as *const () as usize)?;
+    util::sigaction_simple(libc::SIGTSTP, libc::SIG_IGN)?;
+    util::sigaction_simple(libc::SIGPIPE, libc::SIG_IGN)?;
+
     let mut evaluator = eval::Evaluator::new()?;
     let mut editor = editor::Editor::new()?;
     loop {
@@ -22,34 +37,35 @@ fn main() -> Result<(), Box<dyn error::Error>> {
         #[cfg(debug_assertions)]
         dbg!(&ast);
 
-        let (mut rx, mut tx) = io::pipe()?;
+        let (mut rx, tx) = io::pipe()?;
         let pid = util::check_syscall(unsafe { libc::fork() })?;
         if pid == 0 {
             mem::drop(rx);
-            unsafe {
-                let sa = libc::sigaction {
-                    sa_sigaction: libc::SIG_DFL,
-                    ..mem::zeroed()
-                };
-                util::check_syscall(libc::sigaction(libc::SIGINT, &sa, ptr::null_mut()))?;
-            }
+            unsafe { PIPE_FD = tx.into_raw_fd() };
+            util::sigaction_simple(libc::SIGINT, libc::SIG_DFL)?;
+            util::sigaction_simple(libc::SIGTSTP, on_child_sigtstp as *const () as usize)?;
 
             if let Err(err) = evaluator.eval(&ast) {
                 eprintln!("{}", err);
             }
 
-            tx.write_all(env::current_dir()?.as_os_str().as_bytes())?;
+            util::sigaction_simple(libc::SIGTSTP, libc::SIG_IGN)?;
+            unsafe {
+                if PIPE_FD >= 0 {
+                    let mut tx = io::PipeWriter::from_raw_fd(PIPE_FD);
+                    tx.write_all(env::current_dir()?.as_os_str().as_bytes())?;
+                }
+            }
             return Ok(());
         }
 
         mem::drop(tx);
         let mut buf = Vec::new();
-        rx.read_to_end(&mut buf)?;
-        if buf.len() > 0 {
-            env::set_current_dir(ffi::OsStr::from_bytes(&buf))?;
+        if rx.read_to_end(&mut buf).is_ok() && buf.len() > 0 {
+            env::set_current_dir(ffi::OsStr::from_bytes(&buf)).ok();
         }
 
         let mut status = 0;
-        unsafe { libc::waitpid(pid, &mut status, 0) };
+        unsafe { libc::waitpid(pid, &mut status, libc::WUNTRACED) };
     }
 }
