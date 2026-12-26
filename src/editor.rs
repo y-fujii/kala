@@ -1,3 +1,4 @@
+use crate::*;
 use std::io::prelude::*;
 use std::{cmp, io, mem};
 
@@ -7,40 +8,69 @@ pub struct Editor {
     cursor_y: usize,
 }
 
+pub enum Info {
+    CtrlC,
+    CtrlD,
+    Line(Vec<u8>),
+}
+
 enum InputState {
     Normal,
     Esc,
     Csi,
 }
 
+extern "C" fn handle_signal(_: i32) {}
+
 impl Editor {
-    pub fn new() -> Self {
+    pub fn new() -> io::Result<Self> {
         unsafe {
+            let sa = libc::sigaction {
+                sa_sigaction: handle_signal as *const () as usize,
+                ..mem::zeroed()
+            };
+            util::check_syscall(libc::sigaction(libc::SIGINT, &sa, ptr::null_mut()))?;
+
             let mut termios = mem::zeroed();
-            libc::tcgetattr(0, &mut termios);
+            util::check_syscall(libc::tcgetattr(0, &mut termios))?;
             termios.c_lflag &= !(libc::ICANON | libc::ECHO);
-            libc::tcsetattr(0, libc::TCSANOW, &mut termios);
+            util::check_syscall(libc::tcsetattr(0, libc::TCSANOW, &mut termios))?;
         }
 
-        Editor {
+        Ok(Editor {
             history: Vec::new(),
             buffer: Vec::new(),
             cursor_y: 0,
-        }
+        })
     }
 
-    pub fn readline(&mut self) -> io::Result<Vec<u8>> {
+    pub fn readline(&mut self) -> io::Result<Info> {
+        self.buffer_mut().clear();
         let mut state = InputState::Normal;
+
         'outer: loop {
             io::stdout().write_all(b"\r\x1b[K| ")?;
             io::stdout().write_all(&self.buffer())?;
             io::stdout().flush()?;
 
             let mut buf = [0; 16];
-            let len = io::stdin().read(&mut buf)?;
+            let len = match io::stdin().read(&mut buf) {
+                Ok(e) => e,
+                Err(e) => {
+                    return match e.kind() {
+                        io::ErrorKind::Interrupted => Ok(Info::CtrlC),
+                        _ => Err(e),
+                    };
+                }
+            };
             for c in &buf[0..len] {
                 match state {
                     InputState::Normal => match c {
+                        0x04 => {
+                            if self.buffer().len() == 0 {
+                                return Ok(Info::CtrlD);
+                            }
+                        }
                         0x08 | 0x7f => {
                             let buffer = self.buffer_mut();
                             buffer.truncate(cmp::max(buffer.len(), 1) - 1);
@@ -75,7 +105,7 @@ impl Editor {
             self.history.push(buffer.clone());
         }
 
-        Ok(buffer)
+        Ok(Info::Line(buffer))
     }
 
     fn buffer(&self) -> &Vec<u8> {
