@@ -6,13 +6,13 @@ mod util;
 use std::{env, error, ffi, io, mem, os::fd};
 use std::{io::Read, io::Write, os::fd::FromRawFd, os::fd::IntoRawFd, os::unix::ffi::OsStrExt};
 
-static mut PIPE_FD: fd::RawFd = -1;
+static mut CHILD_PIPE_FD: fd::RawFd = -1;
 
 fn on_parent_sigint(_: i32) {}
 
 fn on_child_sigtstp(_: i32) {
     unsafe {
-        libc::close(PIPE_FD);
+        libc::close(CHILD_PIPE_FD);
         libc::raise(libc::SIGSTOP);
     };
 }
@@ -41,7 +41,7 @@ fn main() -> Result<(), Box<dyn error::Error>> {
         let pid = util::check_syscall(unsafe { libc::fork() })?;
         if pid == 0 {
             mem::drop(rx);
-            unsafe { PIPE_FD = tx.into_raw_fd() };
+            unsafe { CHILD_PIPE_FD = tx.into_raw_fd() };
             util::sigaction_simple(libc::SIGINT, libc::SIG_DFL)?;
             util::sigaction_simple(libc::SIGTSTP, on_child_sigtstp as *const () as usize)?;
 
@@ -51,8 +51,8 @@ fn main() -> Result<(), Box<dyn error::Error>> {
 
             util::sigaction_simple(libc::SIGTSTP, libc::SIG_IGN)?;
             unsafe {
-                if PIPE_FD >= 0 {
-                    let mut tx = io::PipeWriter::from_raw_fd(PIPE_FD);
+                if CHILD_PIPE_FD >= 0 {
+                    let mut tx = io::PipeWriter::from_raw_fd(CHILD_PIPE_FD);
                     tx.write_all(env::current_dir()?.as_os_str().as_bytes())?;
                 }
             }

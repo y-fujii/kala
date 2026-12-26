@@ -1,7 +1,7 @@
 use crate::parser::Stmt;
 use crate::*;
 use std::os::{fd::FromRawFd, unix::ffi::OsStrExt};
-use std::{cmp, env, error, ffi, fs, io, os::fd, path, process, sync, thread};
+use std::{cmp, env, ffi, fs, io, os::fd, path, process, sync, thread};
 
 pub struct Evaluator {
     dir_stack: sync::Mutex<DirStack>,
@@ -14,8 +14,18 @@ struct DirStack {
 
 struct Stdios(fd::OwnedFd, fd::OwnedFd, fd::OwnedFd);
 
+impl Stdios {
+    fn try_clone(&self) -> io::Result<Stdios> {
+        Ok(Stdios(
+            self.0.try_clone()?,
+            self.1.try_clone()?,
+            self.2.try_clone()?,
+        ))
+    }
+}
+
 impl Evaluator {
-    pub fn new() -> Result<Evaluator, Box<dyn error::Error>> {
+    pub fn new() -> io::Result<Evaluator> {
         let cwd = env::current_dir()?;
         Ok(Evaluator {
             dir_stack: sync::Mutex::new(DirStack {
@@ -25,7 +35,7 @@ impl Evaluator {
         })
     }
 
-    pub fn eval(&mut self, stmt: &Stmt) -> Result<(), Box<dyn error::Error>> {
+    pub fn eval(&mut self, stmt: &Stmt) -> io::Result<()> {
         let stdios = Stdios(
             unsafe { fd::OwnedFd::from_raw_fd(util::check_syscall(libc::dup(0))?) },
             unsafe { fd::OwnedFd::from_raw_fd(util::check_syscall(libc::dup(1))?) },
@@ -34,43 +44,53 @@ impl Evaluator {
         self.eval_stmt(stmt, stdios)
     }
 
-    fn eval_stmt(&self, stmt: &Stmt, mut stdios: Stdios) -> Result<(), Box<dyn error::Error>> {
-        match stmt {
-            Stmt::Empty => Ok(()),
-            Stmt::Command(cmd, args) => self.eval_command(cmd, args, stdios),
-            Stmt::Redir(stmt, path, mode) => {
-                let path = ffi::OsStr::from_bytes(path);
-                match mode {
-                    parser::RedirMode::In => stdios.0 = fs::File::open(path)?.into(),
-                    parser::RedirMode::Out => stdios.1 = fs::File::create(path)?.into(),
-                    parser::RedirMode::Append => {
-                        stdios.1 = fs::File::options()
-                            .append(true)
-                            .create(true)
-                            .open(path)?
-                            .into()
-                    }
-                };
-                self.eval_stmt(stmt, stdios)
-            }
-            Stmt::Pipe(lhs, rhs) => {
-                let (rx, tx) = io::pipe()?;
-                let lhs_stdios = Stdios(stdios.0, tx.into(), stdios.2.try_clone()?);
-                let rhs_stdios = Stdios(rx.into(), stdios.1, stdios.2);
-                thread::scope(|s| {
-                    // XXX: error handling.
-                    s.spawn(|| {
-                        self.eval_stmt(lhs, lhs_stdios).ok();
+    fn eval_stmt(&self, mut root_stmt: &Stmt, mut stdios: Stdios) -> io::Result<()> {
+        // tail-call optimization by hand.
+        loop {
+            match root_stmt {
+                Stmt::Empty => {
+                    return Ok(());
+                }
+                Stmt::Command(cmd, args) => {
+                    return self.eval_command(cmd, args, stdios);
+                }
+                Stmt::Redir(stmt, path, mode) => {
+                    let path = ffi::OsStr::from_bytes(path);
+                    match mode {
+                        parser::RedirMode::In => stdios.0 = fs::File::open(path)?.into(),
+                        parser::RedirMode::Out => stdios.1 = fs::File::create(path)?.into(),
+                        parser::RedirMode::Append => {
+                            stdios.1 = fs::File::options()
+                                .append(true)
+                                .create(true)
+                                .open(path)?
+                                .into()
+                        }
+                    };
+                    root_stmt = stmt;
+                }
+                Stmt::Pipe(lhs, rhs) => {
+                    let (rx, tx) = io::pipe()?;
+                    let lhs_stdios = Stdios(stdios.0, tx.into(), stdios.2.try_clone()?);
+                    let rhs_stdios = Stdios(rx.into(), stdios.1, stdios.2);
+                    return thread::scope(|s| {
+                        let t = s.spawn(|| self.eval_stmt(lhs, lhs_stdios));
+                        let rhs_result = self.eval_stmt(rhs, rhs_stdios);
+                        let lhs_result = t.join().unwrap();
+                        lhs_result.and(rhs_result)
                     });
-                    self.eval_stmt(rhs, rhs_stdios)
-                })
+                }
+                Stmt::Seq(lhs, rhs) => {
+                    if let Err(e) = self.eval_stmt(lhs, stdios.try_clone()?) {
+                        return Err(e);
+                    };
+                    root_stmt = rhs;
+                }
             }
         }
     }
 
-    fn eval_command(
-        &self, cmd: &[u8], args: &[Vec<u8>], stdios: Stdios,
-    ) -> Result<(), Box<dyn error::Error>> {
+    fn eval_command(&self, cmd: &[u8], args: &[Vec<u8>], stdios: Stdios) -> io::Result<()> {
         // XXX: remove later.
         match cmd {
             b"cd" => {
@@ -110,7 +130,7 @@ impl Evaluator {
 }
 
 // XXX: remove later.
-fn set_current_dir(dir: &path::Path) -> Result<(), Box<dyn error::Error>> {
+fn set_current_dir(dir: &path::Path) -> io::Result<()> {
     env::set_current_dir(dir)?;
     if let Ok(mut child) = process::Command::new("ls").spawn() {
         child.wait()?;
