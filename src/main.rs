@@ -26,9 +26,18 @@ fn main() -> Result<(), Box<dyn error::Error>> {
         let pid = util::check_syscall(unsafe { libc::fork() })?;
         if pid == 0 {
             mem::drop(rx);
+            unsafe {
+                let sa = libc::sigaction {
+                    sa_sigaction: libc::SIG_DFL,
+                    ..mem::zeroed()
+                };
+                util::check_syscall(libc::sigaction(libc::SIGINT, &sa, ptr::null_mut()))?;
+            }
+
             if let Err(err) = evaluator.eval(&ast) {
                 eprintln!("{}", err);
             }
+
             tx.write_all(env::current_dir()?.as_os_str().as_bytes())?;
             return Ok(());
         }
@@ -36,7 +45,9 @@ fn main() -> Result<(), Box<dyn error::Error>> {
         mem::drop(tx);
         let mut buf = Vec::new();
         rx.read_to_end(&mut buf)?;
-        env::set_current_dir(ffi::OsStr::from_bytes(&buf))?;
+        if buf.len() > 0 {
+            env::set_current_dir(ffi::OsStr::from_bytes(&buf))?;
+        }
 
         let mut status = 0;
         unsafe { libc::waitpid(pid, &mut status, 0) };

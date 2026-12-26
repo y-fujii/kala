@@ -27,9 +27,9 @@ impl Evaluator {
 
     pub fn eval(&mut self, stmt: &Stmt) -> Result<(), Box<dyn error::Error>> {
         let stdios = Stdios(
-            unsafe { fd::OwnedFd::from_raw_fd(libc::dup(0)) },
-            unsafe { fd::OwnedFd::from_raw_fd(libc::dup(1)) },
-            unsafe { fd::OwnedFd::from_raw_fd(libc::dup(2)) },
+            unsafe { fd::OwnedFd::from_raw_fd(util::check_syscall(libc::dup(0))?) },
+            unsafe { fd::OwnedFd::from_raw_fd(util::check_syscall(libc::dup(1))?) },
+            unsafe { fd::OwnedFd::from_raw_fd(util::check_syscall(libc::dup(2))?) },
         );
         self.eval_stmt(stmt, stdios)
     }
