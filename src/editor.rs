@@ -34,7 +34,7 @@ impl Editor {
             let mut termios = mem::zeroed();
             util::check_syscall(libc::tcgetattr(0, &mut termios))?;
             termios.c_lflag &= !(libc::ICANON | libc::ECHO);
-            util::check_syscall(libc::tcsetattr(0, libc::TCSANOW, &mut termios))?;
+            util::check_syscall(libc::tcsetattr(0, libc::TCSANOW, &termios))?;
         }
 
         Ok(Editor {
@@ -50,7 +50,7 @@ impl Editor {
 
         'outer: loop {
             io::stdout().write_all(b"\r\x1b[K| ")?;
-            io::stdout().write_all(&self.buffer())?;
+            io::stdout().write_all(self.buffer())?;
             io::stdout().flush()?;
 
             let mut buf = [0; 16];

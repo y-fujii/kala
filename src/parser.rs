@@ -95,7 +95,7 @@ fn parse_command(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
     let mut args = Vec::new();
     while let Token::Word(s) = lexer.peek() {
         lexer.next();
-        args.push(s.into());
+        args.push(s);
     }
     Some(Box::new(Stmt::Command(cmd, args)))
 }

@@ -3,7 +3,8 @@ mod eval;
 mod lexer;
 mod parser;
 mod util;
-use std::{error, ptr};
+use std::{env, error, ffi, io, mem, ptr};
+use std::{io::Read, io::Write, os::unix::ffi::OsStrExt};
 
 fn main() -> Result<(), Box<dyn error::Error>> {
     let mut evaluator = eval::Evaluator::new()?;
@@ -21,13 +22,21 @@ fn main() -> Result<(), Box<dyn error::Error>> {
         #[cfg(debug_assertions)]
         dbg!(&ast);
 
+        let (mut rx, mut tx) = io::pipe()?;
         let pid = util::check_syscall(unsafe { libc::fork() })?;
         if pid == 0 {
+            mem::drop(rx);
             if let Err(err) = evaluator.eval(&ast) {
                 eprintln!("{}", err);
             }
+            tx.write_all(env::current_dir()?.as_os_str().as_bytes())?;
             return Ok(());
         }
+
+        mem::drop(tx);
+        let mut buf = Vec::new();
+        rx.read_to_end(&mut buf)?;
+        env::set_current_dir(ffi::OsStr::from_bytes(&buf))?;
 
         let mut status = 0;
         unsafe { libc::waitpid(pid, &mut status, 0) };
