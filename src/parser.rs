@@ -20,8 +20,9 @@ pub enum Stmt {
 pub enum Expr {
     Null,
     Word(Vec<u8>),
-    Pair(Box<Expr>, Box<Expr>),
     Subst(Box<Stmt>),
+    Concat(Box<Expr>, Box<Expr>),
+    Pair(Box<Expr>, Box<Expr>),
 }
 
 pub fn parse(input: &[u8]) -> Option<Box<Stmt>> {
@@ -103,16 +104,30 @@ fn parse_stmt_prim(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
     Some(Box::new(Stmt::Command(expr)))
 }
 
-// expr_pair := expr_prim expr_pair
+// expr_pair := expr_concat expr_pair
 //            | epsilon
 fn parse_expr_pair(lexer: &mut lexer::Lexer) -> Option<Box<Expr>> {
     if let Token::Word(_) | Token::BracketL = lexer.peek() {
-        let lhs = parse_expr_prim(lexer)?;
+        let lhs = parse_expr_concat(lexer)?;
         let rhs = parse_expr_pair(lexer)?;
         Some(Box::new(Expr::Pair(lhs, rhs)))
     }
     else {
         Some(Box::new(Expr::Null))
+    }
+}
+
+// expr_concat := expr_prim '^' expr_concat
+//              | expr_prim
+fn parse_expr_concat(lexer: &mut lexer::Lexer) -> Option<Box<Expr>> {
+    let lhs = parse_expr_prim(lexer)?;
+    if let Token::Hat = lexer.peek() {
+        lexer.next();
+        let rhs = parse_expr_concat(lexer)?;
+        Some(Box::new(Expr::Concat(lhs, rhs)))
+    }
+    else {
+        Some(lhs)
     }
 }
 

@@ -75,19 +75,17 @@ impl Evaluator {
                 }
                 Stmt::Pipe(lhs, rhs) => {
                     let (rx, tx) = io::pipe()?;
-                    let lhs_stdios = Stdios(stdios.0, tx.into(), stdios.2.try_clone()?);
-                    let rhs_stdios = Stdios(rx.into(), stdios.1, stdios.2);
+                    let l_stdios = Stdios(stdios.0, tx.into(), stdios.2.try_clone()?);
+                    let r_stdios = Stdios(rx.into(), stdios.1, stdios.2);
                     return thread::scope(|s| {
-                        let t = s.spawn(|| self.eval_stmt(lhs, lhs_stdios));
-                        let rhs_rslt = self.eval_stmt(rhs, rhs_stdios);
-                        let lhs_rslt = t.join().unwrap();
-                        lhs_rslt.and(rhs_rslt)
+                        let t = s.spawn(|| self.eval_stmt(lhs, l_stdios));
+                        let r_result = self.eval_stmt(rhs, r_stdios);
+                        let l_result = t.join().unwrap();
+                        l_result.and(r_result)
                     });
                 }
                 Stmt::Seq(lhs, rhs) => {
-                    if let Err(e) = self.eval_stmt(lhs, stdios.try_clone()?) {
-                        return Err(e);
-                    };
+                    self.eval_stmt(lhs, stdios.try_clone()?)?;
                     root_stmt = rhs;
                 }
             }
@@ -101,6 +99,20 @@ impl Evaluator {
             Expr::Pair(lhs, rhs) => {
                 self.eval_expr(dst, lhs)?;
                 self.eval_expr(dst, rhs)?;
+            }
+            Expr::Concat(lhs, rhs) => {
+                let mut l_vals = Vec::new();
+                self.eval_expr(&mut l_vals, lhs)?;
+                let mut r_vals = Vec::new();
+                self.eval_expr(&mut r_vals, rhs)?;
+                for lv in l_vals.iter() {
+                    for rv in r_vals.iter() {
+                        let mut v = Vec::with_capacity(lv.len() + rv.len());
+                        v.extend(lv);
+                        v.extend(rv);
+                        dst.push(v);
+                    }
+                }
             }
             Expr::Subst(stmt) => {
                 let (rx, tx) = io::pipe()?;
@@ -116,9 +128,9 @@ impl Evaluator {
                         }
                         Ok(())
                     });
-                    let stmt_rslt = self.eval_stmt(stmt, stdios);
-                    let pipe_rslt = t.join().unwrap();
-                    pipe_rslt.and(stmt_rslt)
+                    let stmt_result = self.eval_stmt(stmt, stdios);
+                    let pipe_result = t.join().unwrap();
+                    pipe_result.and(stmt_result)
                 })?;
             }
         }

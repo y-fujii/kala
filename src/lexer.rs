@@ -8,6 +8,7 @@ pub enum Token {
     Semicolon,
     BracketL,
     BracketR,
+    Hat,
     End,
     Invalid,
 }
@@ -57,14 +58,15 @@ impl<'a> Lexer<'a> {
                 }
                 let word = self.input[bgn..self.index].into();
                 self.index += 1;
-                return Token::Word(word);
+                Token::Word(word)
             }
             Some(_) => match self.get_word() {
-                b"|>>" => Token::RedirA,
+                b">>" => Token::RedirA,
                 b"|>" => Token::RedirO,
                 b">|" => Token::RedirI,
                 b"|" => Token::Pipe,
                 b";" => Token::Semicolon,
+                b"^" => Token::Hat,
                 s => Token::Word(s.into()),
             }
         }
