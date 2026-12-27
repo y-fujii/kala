@@ -1,6 +1,6 @@
 use crate::parser::{Expr, Stmt};
 use crate::*;
-use std::os::{fd::FromRawFd, unix::ffi::OsStrExt};
+use std::{io::BufRead, os::fd::FromRawFd, os::unix::ffi::OsStrExt};
 use std::{cmp, env, ffi, fs, io, os::fd, path, process, sync, thread};
 
 pub struct Evaluator {
@@ -79,9 +79,9 @@ impl Evaluator {
                     let rhs_stdios = Stdios(rx.into(), stdios.1, stdios.2);
                     return thread::scope(|s| {
                         let t = s.spawn(|| self.eval_stmt(lhs, lhs_stdios));
-                        let rhs_result = self.eval_stmt(rhs, rhs_stdios);
-                        let lhs_result = t.join().unwrap();
-                        lhs_result.and(rhs_result)
+                        let rhs_rslt = self.eval_stmt(rhs, rhs_stdios);
+                        let lhs_rslt = t.join().unwrap();
+                        lhs_rslt.and(rhs_rslt)
                     });
                 }
                 Stmt::Seq(lhs, rhs) => {
@@ -101,6 +101,25 @@ impl Evaluator {
             Expr::Pair(lhs, rhs) => {
                 self.eval_expr(dst, lhs)?;
                 self.eval_expr(dst, rhs)?;
+            }
+            Expr::Subst(stmt) => {
+                let (rx, tx) = io::pipe()?;
+                let stdios = Stdios(
+                    fs::File::open("/dev/null")?.into(),
+                    tx.into(),
+                    fs::File::create("/dev/null")?.into(),
+                );
+                thread::scope(|s| {
+                    let t = s.spawn(|| {
+                        for e in io::BufReader::new(rx).split(b'\n') {
+                            dst.push(e?);
+                        }
+                        Ok(())
+                    });
+                    let stmt_rslt = self.eval_stmt(stmt, stdios);
+                    let pipe_rslt = t.join().unwrap();
+                    pipe_rslt.and(stmt_rslt)
+                })?;
             }
         }
         Ok(())
