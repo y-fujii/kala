@@ -10,11 +10,17 @@ pub enum RedirMode {
 
 #[derive(Debug)]
 pub enum Stmt {
-    Empty,
-    Command(Vec<u8>, Vec<Vec<u8>>),
-    Redir(Box<Stmt>, Vec<u8>, RedirMode),
+    Command(Box<Expr>),
+    Redir(Box<Stmt>, Box<Expr>, RedirMode),
     Pipe(Box<Stmt>, Box<Stmt>),
     Seq(Box<Stmt>, Box<Stmt>),
+}
+
+#[derive(Debug)]
+pub enum Expr {
+    Null,
+    Word(Vec<u8>),
+    Pair(Box<Expr>, Box<Expr>),
 }
 
 pub fn parse(input: &[u8]) -> Option<Box<Stmt>> {
@@ -61,16 +67,12 @@ fn parse_redir_out(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
         match lexer.peek() {
             Token::RedirA => {
                 lexer.next();
-                let Token::Word(rhs) = lexer.next() else {
-                    return None;
-                };
+                let rhs = parse_expr(lexer)?;
                 lhs = Box::new(Stmt::Redir(lhs, rhs, RedirMode::Append))
             }
             Token::RedirO => {
                 lexer.next();
-                let Token::Word(rhs) = lexer.next() else {
-                    return None;
-                };
+                let rhs = parse_expr(lexer)?;
                 lhs = Box::new(Stmt::Redir(lhs, rhs, RedirMode::Out))
             }
             _ => return Some(lhs),
@@ -79,17 +81,14 @@ fn parse_redir_out(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
 }
 
 // stmt_redir_in := expr ">|" stmt_redir_in
-//                | stmt_command
+//                | stmt_simple
 fn parse_redir_in(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
-    let lhs = parse_command(lexer)?;
+    let lhs = parse_simple(lexer)?;
     if let Token::RedirI = lexer.peek() {
         lexer.next();
-        let Stmt::Command(lhs, rest) = *lhs else {
+        let Stmt::Command(lhs) = *lhs else {
             return None;
         };
-        if rest.len() > 0 {
-            return None;
-        }
         let rhs = parse_redir_in(lexer)?;
         Some(Box::new(Stmt::Redir(rhs, lhs, RedirMode::In)))
     } else {
@@ -97,17 +96,21 @@ fn parse_redir_in(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
     }
 }
 
-// stmt_command := expr expr_list
-// expr_list := expr_list expr
-//            | epsilon
-fn parse_command(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
-    let Token::Word(cmd) = lexer.next() else {
-        return Some(Box::new(Stmt::Empty));
-    };
-    let mut args = Vec::new();
-    while let Token::Word(s) = lexer.peek() {
+// stmt_simple := expr
+fn parse_simple(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
+    let expr = parse_expr(lexer)?;
+    Some(Box::new(Stmt::Command(expr)))
+}
+
+// expr := WORD expr
+//       | epsilon
+fn parse_expr(lexer: &mut lexer::Lexer) -> Option<Box<Expr>> {
+    if let Token::Word(w) = lexer.peek() {
         lexer.next();
-        args.push(s);
+        let lhs = Box::new(Expr::Word(w));
+        let rhs = parse_expr(lexer)?;
+        Some(Box::new(Expr::Pair(lhs, rhs)))
+    } else {
+        Some(Box::new(Expr::Null))
     }
-    Some(Box::new(Stmt::Command(cmd, args)))
 }

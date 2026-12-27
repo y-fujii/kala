@@ -1,4 +1,4 @@
-use crate::parser::Stmt;
+use crate::parser::{Expr, Stmt};
 use crate::*;
 use std::os::{fd::FromRawFd, unix::ffi::OsStrExt};
 use std::{cmp, env, ffi, fs, io, os::fd, path, process, sync, thread};
@@ -48,14 +48,18 @@ impl Evaluator {
         // tail-call optimization by hand.
         loop {
             match root_stmt {
-                Stmt::Empty => {
-                    return Ok(());
+                Stmt::Command(expr) => {
+                    let mut args = Vec::new();
+                    self.eval_expr(&mut args, expr)?;
+                    return self.eval_command(args, stdios);
                 }
-                Stmt::Command(cmd, args) => {
-                    return self.eval_command(cmd, args, stdios);
-                }
-                Stmt::Redir(stmt, path, mode) => {
-                    let path = ffi::OsStr::from_bytes(path);
+                Stmt::Redir(stmt, expr, mode) => {
+                    let mut args = Vec::new();
+                    self.eval_expr(&mut args, expr)?;
+                    if args.len() != 1 {
+                        return util::io_other_error();
+                    }
+                    let path = ffi::OsStr::from_bytes(&args[0]);
                     match mode {
                         parser::RedirMode::In => stdios.0 = fs::File::open(path)?.into(),
                         parser::RedirMode::Out => stdios.1 = fs::File::create(path)?.into(),
@@ -90,15 +94,30 @@ impl Evaluator {
         }
     }
 
-    fn eval_command(&self, cmd: &[u8], args: &[Vec<u8>], stdios: Stdios) -> io::Result<()> {
+    fn eval_expr(&self, dst: &mut Vec<Vec<u8>>, expr: &Expr) -> io::Result<()> {
+        match expr {
+            Expr::Null => (),
+            Expr::Word(w) => dst.push(w.clone()),
+            Expr::Pair(lhs, rhs) => {
+                self.eval_expr(dst, lhs)?;
+                self.eval_expr(dst, rhs)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn eval_command(&self, args: Vec<Vec<u8>>, stdios: Stdios) -> io::Result<()> {
         // XXX: remove later.
-        match cmd {
+        if args.len() < 1 {
+            return util::io_other_error();
+        }
+        match &*args[0] {
             b"cd" => {
                 let mut dirs = self.dir_stack.lock().unwrap();
                 let index = dirs.index;
                 dirs.stack.truncate(index + 1);
                 let cwd = env::current_dir()?;
-                for arg in args {
+                for arg in args[1..].iter() {
                     dirs.stack.push(cwd.join(ffi::OsStr::from_bytes(arg)));
                 }
                 dirs.index = dirs.stack.len() - 1;
@@ -114,9 +133,9 @@ impl Evaluator {
                 dirs.index = cmp::min(dirs.index + 1, dirs.stack.len() - 1);
                 set_current_dir(&dirs.stack[dirs.index])?;
             }
-            _ => {
+            cmd => {
                 let mut proc = process::Command::new(ffi::OsStr::from_bytes(cmd));
-                for arg in args {
+                for arg in args[1..].iter() {
                     proc.arg(ffi::OsStr::from_bytes(arg));
                 }
                 proc.stdin(stdios.0);
