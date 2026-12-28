@@ -1,6 +1,6 @@
 #[derive(Debug)]
-pub enum Token {
-    Word(Vec<u8>),
+pub enum Token<'a> {
+    Word(&'a [u8]),
     RedirI,
     RedirO,
     RedirA,
@@ -26,14 +26,14 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    pub fn peek(&mut self) -> Token {
+    pub fn peek(&mut self) -> Token<'a> {
         let index = self.index;
         let token = self.next();
         self.index = index;
         token
     }
 
-    pub fn next(&mut self) -> Token {
+    pub fn next(&mut self) -> Token<'a> {
         self.skip_space();
 
         match self.peek_char() {
@@ -56,7 +56,7 @@ impl<'a> Lexer<'a> {
                         _ => self.index += 1,
                     }
                 }
-                let word = self.input[bgn..self.index].into();
+                let word = &self.input[bgn..self.index];
                 self.index += 1;
                 Token::Word(word)
             }
@@ -67,8 +67,8 @@ impl<'a> Lexer<'a> {
                 b"|" => Token::Pipe,
                 b";" => Token::Semicolon,
                 b"^" => Token::Hat,
-                s => Token::Word(s.into()),
-            }
+                s => Token::Word(s),
+            },
         }
     }
 

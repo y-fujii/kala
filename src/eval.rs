@@ -1,7 +1,7 @@
 use crate::parser::{Expr, Stmt};
 use crate::*;
-use std::{io::BufRead, os::fd::FromRawFd, os::unix::ffi::OsStrExt};
 use std::{cmp, env, ffi, fs, io, os::fd, path, process, sync, thread};
+use std::{io::BufRead, os::fd::FromRawFd, os::unix::ffi::OsStrExt};
 
 pub struct Evaluator {
     dir_stack: sync::Mutex<DirStack>,

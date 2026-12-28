@@ -111,8 +111,7 @@ fn parse_expr_pair(lexer: &mut lexer::Lexer) -> Option<Box<Expr>> {
         let lhs = parse_expr_concat(lexer)?;
         let rhs = parse_expr_pair(lexer)?;
         Some(Box::new(Expr::Pair(lhs, rhs)))
-    }
-    else {
+    } else {
         Some(Box::new(Expr::Null))
     }
 }
@@ -125,8 +124,7 @@ fn parse_expr_concat(lexer: &mut lexer::Lexer) -> Option<Box<Expr>> {
         lexer.next();
         let rhs = parse_expr_concat(lexer)?;
         Some(Box::new(Expr::Concat(lhs, rhs)))
-    }
-    else {
+    } else {
         Some(lhs)
     }
 }
@@ -137,7 +135,7 @@ fn parse_expr_prim(lexer: &mut lexer::Lexer) -> Option<Box<Expr>> {
     match lexer.peek() {
         Token::Word(w) => {
             lexer.next();
-            Some(Box::new(Expr::Word(w)))
+            Some(Box::new(Expr::Word(w.into())))
         }
         Token::BracketL => {
             lexer.next();
@@ -147,8 +145,6 @@ fn parse_expr_prim(lexer: &mut lexer::Lexer) -> Option<Box<Expr>> {
             };
             Some(Box::new(Expr::Subst(stmt)))
         }
-        _ => {
-            None
-        }
+        _ => None,
     }
 }
