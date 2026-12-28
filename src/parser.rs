@@ -60,8 +60,8 @@ fn parse_stmt_pipe(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
     }
 }
 
-// stmt_redir_out := stmt_redir_out "|>>" expr
-//                 | stmt_redir_out "|>" expr
+// stmt_redir_out := stmt_redir_out ">>" expr_pair
+//                 | stmt_redir_out "|>" expr_pair
 //                 | stmt_redir_in
 fn parse_stmt_redir_out(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
     let mut lhs = parse_stmt_redir_in(lexer)?;
@@ -116,7 +116,7 @@ fn parse_expr_pair(lexer: &mut lexer::Lexer) -> Option<Box<Expr>> {
     }
 }
 
-// expr_concat := expr_prim '^' expr_concat
+// expr_concat := expr_prim "^" expr_concat
 //              | expr_prim
 fn parse_expr_concat(lexer: &mut lexer::Lexer) -> Option<Box<Expr>> {
     let lhs = parse_expr_prim(lexer)?;
@@ -130,7 +130,7 @@ fn parse_expr_concat(lexer: &mut lexer::Lexer) -> Option<Box<Expr>> {
 }
 
 // expr_prim := WORD
-//            | '[' stmt_seq ']'
+//            | "[" stmt_seq "]"
 fn parse_expr_prim(lexer: &mut lexer::Lexer) -> Option<Box<Expr>> {
     match lexer.peek() {
         Token::Word(w) => {
