@@ -10,7 +10,6 @@ pub enum Token<'a> {
     BracketL,
     BracketR,
     Hat,
-    Lt,
     End,
 }
 
@@ -44,30 +43,6 @@ impl<'a> Lexer<'a> {
 
         match self.peek_char() {
             None => Token::End,
-            Some(b'>') => {
-                self.index += 1;
-                match self.peek_char() {
-                    Some(b'>') => {
-                        self.index += 1;
-                        Token::RedirA
-                    }
-                    Some(b'|') => {
-                        self.index += 1;
-                        Token::RedirI
-                    }
-                    _ => Token::Lt,
-                }
-            }
-            Some(b'|') => {
-                self.index += 1;
-                match self.peek_char() {
-                    Some(b'>') => {
-                        self.index += 1;
-                        Token::RedirO
-                    }
-                    _ => Token::Pipe,
-                }
-            }
             Some(b'[') => {
                 if mem::replace(&mut self.caret, false) {
                     Token::Hat
@@ -102,9 +77,16 @@ impl<'a> Lexer<'a> {
                 if mem::replace(&mut self.caret, false) {
                     Token::Hat
                 } else {
-                    let s = self.get_word();
-                    self.caret = true;
-                    Token::Word(s)
+                    match self.get_word() {
+                        b">>" => Token::RedirA,
+                        b">|" => Token::RedirI,
+                        b"|>" => Token::RedirO,
+                        b"|" => Token::Pipe,
+                        s => {
+                            self.caret = true;
+                            Token::Word(s)
+                        }
+                    }
                 }
             }
         }
@@ -128,7 +110,7 @@ impl<'a> Lexer<'a> {
     fn get_word(&mut self) -> &'a [u8] {
         let bgn = self.index;
         while let Some(c) = self.peek_char() {
-            if let b' ' | b'\t' | b'\n' | b'>' | b'|' | b'[' | b']' | b';' | b'^' | b'"' = c {
+            if let b' ' | b'\t' | b'\n' | b'[' | b']' | b';' | b'^' | b'"' = c {
                 break;
             }
             self.index += 1;
