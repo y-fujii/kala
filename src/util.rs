@@ -1,6 +1,6 @@
 use std::{io, mem, ptr};
 
-pub fn io_other_error<T>() -> Result<T, io::Error> {
+pub fn error<T>() -> Result<T, io::Error> {
     Err(io::ErrorKind::Other.into())
 }
 

@@ -57,7 +57,7 @@ impl Evaluator {
                     let mut args = Vec::new();
                     self.eval_expr(&mut args, expr)?;
                     if args.len() != 1 {
-                        return util::io_other_error();
+                        return util::error();
                     }
                     let path = ffi::OsStr::from_bytes(&args[0]);
                     match mode {
@@ -140,7 +140,7 @@ impl Evaluator {
     fn eval_command(&self, args: Vec<Vec<u8>>, stdios: Stdios) -> io::Result<()> {
         // XXX: remove later.
         if args.len() < 1 {
-            return util::io_other_error();
+            return util::error();
         }
         match &*args[0] {
             b"cd" => {

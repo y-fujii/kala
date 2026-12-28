@@ -120,7 +120,7 @@ fn parse_expr_pair(lexer: &mut lexer::Lexer) -> Option<Box<Expr>> {
 //              | expr_prim
 fn parse_expr_concat(lexer: &mut lexer::Lexer) -> Option<Box<Expr>> {
     let lhs = parse_expr_prim(lexer)?;
-    if let Token::Hat = lexer.peek() {
+    if let Token::Caret = lexer.peek() {
         lexer.next();
         let rhs = parse_expr_concat(lexer)?;
         Some(Box::new(Expr::Concat(lhs, rhs)))

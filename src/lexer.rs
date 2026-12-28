@@ -9,7 +9,7 @@ pub enum Token<'a> {
     Semicolon,
     BracketL,
     BracketR,
-    Hat,
+    Caret,
     End,
 }
 
@@ -45,7 +45,7 @@ impl<'a> Lexer<'a> {
             None => Token::End,
             Some(b'[') => {
                 if mem::replace(&mut self.caret, false) {
-                    Token::Hat
+                    Token::Caret
                 } else {
                     self.index += 1;
                     Token::BracketL
@@ -62,11 +62,11 @@ impl<'a> Lexer<'a> {
             }
             Some(b'^') => {
                 self.index += 1;
-                Token::Hat
+                Token::Caret
             }
             Some(b'"') => {
                 if mem::replace(&mut self.caret, false) {
-                    Token::Hat
+                    Token::Caret
                 } else {
                     let s = self.get_quoted();
                     self.caret = true;
@@ -75,7 +75,7 @@ impl<'a> Lexer<'a> {
             }
             Some(_) => {
                 if mem::replace(&mut self.caret, false) {
-                    Token::Hat
+                    Token::Caret
                 } else {
                     match self.get_word() {
                         b">>" => Token::RedirA,
