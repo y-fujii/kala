@@ -7,12 +7,15 @@ pub struct Evaluator {
     dir_stack: sync::Mutex<DirStack>,
 }
 
+// XXX
+type Local = Vec<sync::Mutex<Vec<Vec<u8>>>>;
+
+struct Stdios(fd::OwnedFd, fd::OwnedFd, fd::OwnedFd);
+
 struct DirStack {
     stack: Vec<path::PathBuf>, // stack.len() >= 1.
     index: usize,
 }
-
-struct Stdios(fd::OwnedFd, fd::OwnedFd, fd::OwnedFd);
 
 impl Stdios {
     fn try_clone(&self) -> io::Result<Stdios> {
@@ -41,21 +44,30 @@ impl Evaluator {
             unsafe { fd::OwnedFd::from_raw_fd(util::check_syscall(libc::dup(1))?) },
             unsafe { fd::OwnedFd::from_raw_fd(util::check_syscall(libc::dup(2))?) },
         );
-        self.eval_stmt(stmt, stdios)
+        let mut local = Vec::new();
+        // XXX
+        for _ in 0..256 {
+            local.push(sync::Mutex::new(Vec::new()));
+        }
+        self.eval_stmt(stmt, &local, stdios)
     }
 
-    fn eval_stmt(&self, mut root_stmt: &Stmt, mut stdios: Stdios) -> io::Result<()> {
+    fn eval_stmt(&self, mut root_stmt: &Stmt, local: &Local, mut stdios: Stdios) -> io::Result<()> {
         // tail-call optimization by hand.
         loop {
             match root_stmt {
                 Stmt::Command(expr) => {
+                    // XXX
+                    if let Expr::Null = **expr {
+                        return Ok(());
+                    }
                     let mut args = Vec::new();
-                    self.eval_expr(&mut args, expr)?;
+                    self.eval_expr(&mut args, expr, local)?;
                     return self.eval_command(args, stdios);
                 }
                 Stmt::Redir(stmt, expr, mode) => {
                     let mut args = Vec::new();
-                    self.eval_expr(&mut args, expr)?;
+                    self.eval_expr(&mut args, expr, local)?;
                     if args.len() != 1 {
                         return util::error();
                     }
@@ -78,33 +90,46 @@ impl Evaluator {
                     let l_stdios = Stdios(stdios.0, tx.into(), stdios.2.try_clone()?);
                     let r_stdios = Stdios(rx.into(), stdios.1, stdios.2);
                     return thread::scope(|s| {
-                        let t = s.spawn(|| self.eval_stmt(lhs, l_stdios));
-                        let r_result = self.eval_stmt(rhs, r_stdios);
+                        let t = s.spawn(|| self.eval_stmt(lhs, local, l_stdios));
+                        let r_result = self.eval_stmt(rhs, local, r_stdios);
                         let l_result = t.join().unwrap();
                         l_result.and(r_result)
                     });
                 }
                 Stmt::Seq(lhs, rhs) => {
-                    self.eval_stmt(lhs, stdios.try_clone()?)?;
+                    self.eval_stmt(lhs, local, stdios.try_clone()?)?;
                     root_stmt = rhs;
+                }
+                Stmt::Let(_, index, rhs) => {
+                    let mut vals = Vec::new();
+                    self.eval_expr(&mut vals, rhs, local)?;
+                    if vals.len() != 1 {
+                        return util::error();
+                    }
+                    *local[*index].lock().unwrap() = vals;
+                    return Ok(());
                 }
             }
         }
     }
 
-    fn eval_expr(&self, dst: &mut Vec<Vec<u8>>, expr: &Expr) -> io::Result<()> {
+    fn eval_expr(&self, dst: &mut Vec<Vec<u8>>, expr: &Expr, local: &Local) -> io::Result<()> {
         match expr {
             Expr::Null => (),
-            Expr::Word(w) => dst.push(w.clone()),
+            Expr::Word(s) => dst.push(s.clone()),
+            Expr::Variable(_, index) => {
+                let vals = local[*index].lock().unwrap();
+                dst.extend(vals.iter().cloned());
+            }
             Expr::Pair(lhs, rhs) => {
-                self.eval_expr(dst, lhs)?;
-                self.eval_expr(dst, rhs)?;
+                self.eval_expr(dst, lhs, local)?;
+                self.eval_expr(dst, rhs, local)?;
             }
             Expr::Concat(lhs, rhs) => {
                 let mut l_vals = Vec::new();
-                self.eval_expr(&mut l_vals, lhs)?;
+                self.eval_expr(&mut l_vals, lhs, local)?;
                 let mut r_vals = Vec::new();
-                self.eval_expr(&mut r_vals, rhs)?;
+                self.eval_expr(&mut r_vals, rhs, local)?;
                 for lv in l_vals.iter() {
                     for rv in r_vals.iter() {
                         let mut v = Vec::with_capacity(lv.len() + rv.len());
@@ -128,7 +153,7 @@ impl Evaluator {
                         }
                         Ok(())
                     });
-                    let stmt_result = self.eval_stmt(stmt, stdios);
+                    let stmt_result = self.eval_stmt(stmt, local, stdios);
                     let pipe_result = t.join().unwrap();
                     pipe_result.and(stmt_result)
                 })?;
@@ -138,7 +163,6 @@ impl Evaluator {
     }
 
     fn eval_command(&self, args: Vec<Vec<u8>>, stdios: Stdios) -> io::Result<()> {
-        // XXX: remove later.
         if args.len() < 1 {
             return util::error();
         }

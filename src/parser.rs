@@ -14,12 +14,14 @@ pub enum Stmt {
     Redir(Box<Stmt>, Box<Expr>, RedirMode),
     Pipe(Box<Stmt>, Box<Stmt>),
     Seq(Box<Stmt>, Box<Stmt>),
+    Let(Vec<u8>, usize, Box<Expr>),
 }
 
 #[derive(Debug)]
 pub enum Expr {
     Null,
     Word(Vec<u8>),
+    Variable(Vec<u8>, usize),
     Subst(Box<Stmt>),
     Concat(Box<Expr>, Box<Expr>),
     Pair(Box<Expr>, Box<Expr>),
@@ -98,16 +100,32 @@ fn parse_stmt_redir_in(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
     }
 }
 
-// stmt_prim := expr_pair
+// stmt_prim := "let" WORD "=" expr_pair
+//            | expr_pair
 fn parse_stmt_prim(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
-    let expr = parse_expr_pair(lexer)?;
-    Some(Box::new(Stmt::Command(expr)))
+    match lexer.peek() {
+        Token::Let => {
+            lexer.next();
+            let Token::Variable(lhs) = lexer.next() else {
+                return None;
+            };
+            let Token::Equal = lexer.next() else {
+                return None;
+            };
+            let rhs = parse_expr_pair(lexer)?;
+            Some(Box::new(Stmt::Let(lhs.into(), !0, rhs)))
+        }
+        _ => {
+            let expr = parse_expr_pair(lexer)?;
+            Some(Box::new(Stmt::Command(expr)))
+        }
+    }
 }
 
 // expr_pair := expr_concat expr_pair
 //            | epsilon
 fn parse_expr_pair(lexer: &mut lexer::Lexer) -> Option<Box<Expr>> {
-    if let Token::Word(_) | Token::BracketL = lexer.peek() {
+    if let Token::Word(_) | Token::Variable(_) | Token::BracketL = lexer.peek() {
         let lhs = parse_expr_concat(lexer)?;
         let rhs = parse_expr_pair(lexer)?;
         Some(Box::new(Expr::Pair(lhs, rhs)))
@@ -130,12 +148,17 @@ fn parse_expr_concat(lexer: &mut lexer::Lexer) -> Option<Box<Expr>> {
 }
 
 // expr_prim := WORD
+//            | VARIABLE
 //            | "[" stmt_seq "]"
 fn parse_expr_prim(lexer: &mut lexer::Lexer) -> Option<Box<Expr>> {
     match lexer.peek() {
-        Token::Word(w) => {
+        Token::Word(s) => {
             lexer.next();
-            Some(Box::new(Expr::Word(w.into())))
+            Some(Box::new(Expr::Word(s.into())))
+        }
+        Token::Variable(s) => {
+            lexer.next();
+            Some(Box::new(Expr::Variable(s.into(), !0)))
         }
         Token::BracketL => {
             lexer.next();

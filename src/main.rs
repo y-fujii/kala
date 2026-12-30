@@ -2,6 +2,7 @@ mod editor;
 mod eval;
 mod lexer;
 mod parser;
+mod resolver;
 mod util;
 use std::{env, error, ffi, io, mem, os::fd};
 use std::{io::Read, io::Write, os::fd::FromRawFd, os::fd::IntoRawFd, os::unix::ffi::OsStrExt};
@@ -30,10 +31,14 @@ fn main() -> Result<(), Box<dyn error::Error>> {
             editor::Info::CtrlD => return Ok(()),
             editor::Info::Line(line) => line,
         };
-        let Some(ast) = parser::parse(&line) else {
+        let Some(mut ast) = parser::parse(&line) else {
             eprintln!("Syntax error.");
             continue;
         };
+        if let None = resolver::resolve(&mut ast) {
+            eprintln!("Resolve error.");
+            continue;
+        }
         #[cfg(debug_assertions)]
         dbg!(&ast);
 
