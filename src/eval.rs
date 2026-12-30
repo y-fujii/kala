@@ -176,17 +176,17 @@ impl Evaluator {
                     dirs.stack.push(cwd.join(ffi::OsStr::from_bytes(arg)));
                 }
                 dirs.index = dirs.stack.len() - 1;
-                set_current_dir(&dirs.stack[dirs.index])?;
+                env::set_current_dir(&dirs.stack[dirs.index])?;
             }
             b"pd" => {
                 let mut dirs = self.dir_stack.lock().unwrap();
                 dirs.index = cmp::max(dirs.index, 1) - 1;
-                set_current_dir(&dirs.stack[dirs.index])?;
+                env::set_current_dir(&dirs.stack[dirs.index])?;
             }
             b"nd" => {
                 let mut dirs = self.dir_stack.lock().unwrap();
                 dirs.index = cmp::min(dirs.index + 1, dirs.stack.len() - 1);
-                set_current_dir(&dirs.stack[dirs.index])?;
+                env::set_current_dir(&dirs.stack[dirs.index])?;
             }
             cmd => {
                 let mut proc = process::Command::new(ffi::OsStr::from_bytes(cmd));
@@ -201,13 +201,4 @@ impl Evaluator {
         }
         Ok(())
     }
-}
-
-// XXX: remove later.
-fn set_current_dir(dir: &path::Path) -> io::Result<()> {
-    env::set_current_dir(dir)?;
-    if let Ok(mut child) = process::Command::new("ls").spawn() {
-        child.wait()?;
-    }
-    Ok(())
 }
