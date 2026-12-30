@@ -1,7 +1,7 @@
 use crate::parser::{Expr, Stmt};
 use crate::*;
 use std::{cmp, env, ffi, fs, io, os::fd, path, process, sync, thread};
-use std::{io::BufRead, os::fd::FromRawFd, os::unix::ffi::OsStrExt};
+use std::{io::BufRead, os::fd::AsFd, os::unix::ffi::OsStrExt};
 
 pub struct Evaluator {
     dir_stack: sync::Mutex<DirStack>,
@@ -40,9 +40,9 @@ impl Evaluator {
 
     pub fn eval(&mut self, stmt: &Stmt) -> io::Result<()> {
         let stdios = Stdios(
-            unsafe { fd::OwnedFd::from_raw_fd(util::check_syscall(libc::dup(0))?) },
-            unsafe { fd::OwnedFd::from_raw_fd(util::check_syscall(libc::dup(1))?) },
-            unsafe { fd::OwnedFd::from_raw_fd(util::check_syscall(libc::dup(2))?) },
+            io::stdin().as_fd().try_clone_to_owned()?,
+            io::stdout().as_fd().try_clone_to_owned()?,
+            io::stderr().as_fd().try_clone_to_owned()?,
         );
         let mut local = Vec::new();
         // XXX
