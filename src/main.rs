@@ -13,7 +13,10 @@ fn on_parent_sigint(_: i32) {}
 
 fn on_child_sigtstp(_: i32) {
     unsafe {
-        libc::close(CHILD_PIPE_FD);
+        if CHILD_PIPE_FD >= 0 {
+            libc::close(CHILD_PIPE_FD);
+            CHILD_PIPE_FD = -1;
+        }
         libc::raise(libc::SIGSTOP);
     };
 }
