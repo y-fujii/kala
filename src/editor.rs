@@ -5,6 +5,7 @@ use std::{cmp, io, mem};
 pub struct Editor {
     history: Vec<Vec<u8>>,
     buffer: Vec<u8>,
+    cursor_x: usize,
     cursor_y: usize,
 }
 
@@ -32,17 +33,18 @@ impl Editor {
         Ok(Editor {
             history: Vec::new(),
             buffer: Vec::new(),
+            cursor_x: 0,
             cursor_y: 0,
         })
     }
 
-    pub fn read_line(&mut self) -> io::Result<Info> {
+    pub fn read_line(&mut self, prompt: &[u8]) -> io::Result<Info> {
         self.buffer_mut().clear();
         let mut state = InputState::Normal;
         let mut buf = [0; 256];
         let mut key = Vec::new();
         loop {
-            self.show_line()?;
+            self.show_line(prompt)?;
 
             let len = match io::stdin().read(&mut buf) {
                 Ok(e) => e,
@@ -125,9 +127,14 @@ impl Editor {
         &mut self.buffer
     }
 
-    fn show_line(&self) -> io::Result<()> {
-        io::stdout().write_all(b"\r\x1b[K| ")?;
-        io::stdout().write_all(self.buffer())?;
+    fn show_line(&self, prompt: &[u8]) -> io::Result<()> {
+        // XXX
+        let x = prompt.len() + cmp::min(self.cursor_x, self.buffer().len());
+        io::stdout().write(b"\r")?;
+        io::stdout().write(prompt)?;
+        io::stdout().write(self.buffer())?;
+        io::stdout().write(b"\x1b[K")?;
+        write!(io::stdout(), "\r\x1b[{}C", x)?;
         io::stdout().flush()?;
         Ok(())
     }
@@ -135,17 +142,34 @@ impl Editor {
     fn handle_key(&mut self, key: &[u8]) {
         match key {
             [0x08 | 0x7f] => {
-                let buffer = self.buffer_mut();
-                buffer.truncate(cmp::max(buffer.len(), 1) - 1);
+                if self.cursor_x > 0 {
+                    let cursor_x = cmp::min(self.cursor_x, self.buffer().len());
+                    self.buffer_mut().remove(cursor_x - 1);
+                    self.cursor_x = cursor_x - 1;
+                }
             }
             [0x20..0x7f] => {
-                self.buffer_mut().push(key[0]);
+                let cursor_x = cmp::min(self.cursor_x, self.buffer().len());
+                self.buffer_mut().insert(cursor_x, key[0]);
+                self.cursor_x = cursor_x + 1;
             }
-            b"\x1b[A" => {
+            [0x10] | b"\x1b[A" => {
                 self.cursor_y = cmp::min(self.cursor_y + 1, self.history.len());
             }
-            b"\x1b[B" => {
+            [0x0e] | b"\x1b[B" => {
                 self.cursor_y = cmp::max(self.cursor_y, 1) - 1;
+            }
+            [0x06] | b"\x1b[C" => {
+                self.cursor_x = cmp::min(self.cursor_x + 1, self.buffer().len());
+            }
+            [0x02] | b"\x1b[D" => {
+                self.cursor_x = cmp::max(self.cursor_x, 1) - 1;
+            }
+            [0x01] => {
+                self.cursor_x = 0;
+            }
+            [0x05] => {
+                self.cursor_x = self.buffer().len();
             }
             _ => (),
         }
