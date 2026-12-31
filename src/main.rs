@@ -30,7 +30,7 @@ fn main() -> Result<(), Box<dyn error::Error>> {
     let mut evaluator = eval::Evaluator::new()?;
     let mut editor = editor::Editor::new()?;
     loop {
-        let line = match editor.readline()? {
+        let line = match editor.read_line()? {
             editor::Info::CtrlC => continue,
             editor::Info::CtrlD => return Ok(()),
             editor::Info::Line(line) => line,

@@ -1,5 +1,4 @@
-use crate::*;
-use parser::{Expr, Stmt};
+use crate::parser::{Expr, Stmt};
 
 // XXX
 type Scope = Vec<(Vec<u8>, usize)>;

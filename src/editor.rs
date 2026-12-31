@@ -36,16 +36,14 @@ impl Editor {
         })
     }
 
-    pub fn readline(&mut self) -> io::Result<Info> {
+    pub fn read_line(&mut self) -> io::Result<Info> {
         self.buffer_mut().clear();
         let mut state = InputState::Normal;
+        let mut buf = [0; 256];
+        let mut key = Vec::new();
+        loop {
+            self.show_line()?;
 
-        'outer: loop {
-            io::stdout().write_all(b"\r\x1b[K| ")?;
-            io::stdout().write_all(self.buffer())?;
-            io::stdout().flush()?;
-
-            let mut buf = [0; 16];
             let len = match io::stdin().read(&mut buf) {
                 Ok(e) => e,
                 Err(e) => {
@@ -55,34 +53,53 @@ impl Editor {
                     };
                 }
             };
-            for c in &buf[0..len] {
+
+            for (i, c) in buf[0..len].iter().enumerate() {
+                key.push(*c);
                 match state {
                     InputState::Normal => match c {
                         0x04 => {
                             if self.buffer().len() == 0 {
+                                io::stdout().write_all(b"\n")?;
                                 return Ok(Info::CtrlD);
                             }
+                            key.clear();
                         }
-                        0x08 | 0x7f => {
-                            let buffer = self.buffer_mut();
-                            buffer.truncate(cmp::max(buffer.len(), 1) - 1);
+                        0x0a => {
+                            io::stdout().write_all(b"\n")?;
+                            let buffer = mem::take(self.buffer_mut());
+                            if buffer.len() > 0 {
+                                self.history.push(buffer.clone());
+                            }
+                            return Ok(Info::Line(buffer));
                         }
-                        0x0a => break 'outer,
-                        0x1b => state = InputState::Esc,
-                        0x20..0x7f => self.buffer_mut().push(*c),
-                        _ => (),
+                        0x1b => {
+                            if i == len - 1 {
+                                self.handle_key(&key);
+                                key.clear();
+                            } else {
+                                state = InputState::Esc;
+                            }
+                        }
+                        _ => {
+                            self.handle_key(&key);
+                            key.clear();
+                        }
                     },
                     InputState::Esc => match c {
-                        b'[' => state = InputState::Csi,
-                        _ => state = InputState::Normal,
+                        b'[' => {
+                            state = InputState::Csi;
+                        }
+                        _ => {
+                            self.handle_key(&key);
+                            key.clear();
+                            state = InputState::Normal;
+                        }
                     },
                     InputState::Csi => match c {
                         0x40..0x7f => {
-                            match c {
-                                b'A' => self.cursor_up(),
-                                b'B' => self.cursor_down(),
-                                _ => (),
-                            }
+                            self.handle_key(&key);
+                            key.clear();
                             state = InputState::Normal;
                         }
                         _ => (),
@@ -90,14 +107,6 @@ impl Editor {
                 }
             }
         }
-        io::stdout().write_all(b"\n")?;
-
-        let buffer = mem::take(self.buffer_mut());
-        if buffer.len() > 0 {
-            self.history.push(buffer.clone());
-        }
-
-        Ok(Info::Line(buffer))
     }
 
     fn buffer(&self) -> &Vec<u8> {
@@ -116,11 +125,29 @@ impl Editor {
         &mut self.buffer
     }
 
-    fn cursor_up(&mut self) {
-        self.cursor_y = cmp::min(self.cursor_y + 1, self.history.len());
+    fn show_line(&self) -> io::Result<()> {
+        io::stdout().write_all(b"\r\x1b[K| ")?;
+        io::stdout().write_all(self.buffer())?;
+        io::stdout().flush()?;
+        Ok(())
     }
 
-    fn cursor_down(&mut self) {
-        self.cursor_y = cmp::max(self.cursor_y, 1) - 1;
+    fn handle_key(&mut self, key: &[u8]) {
+        match key {
+            [0x08 | 0x7f] => {
+                let buffer = self.buffer_mut();
+                buffer.truncate(cmp::max(buffer.len(), 1) - 1);
+            }
+            [0x20..0x7f] => {
+                self.buffer_mut().push(key[0]);
+            }
+            b"\x1b[A" => {
+                self.cursor_y = cmp::min(self.cursor_y + 1, self.history.len());
+            }
+            b"\x1b[B" => {
+                self.cursor_y = cmp::max(self.cursor_y, 1) - 1;
+            }
+            _ => (),
+        }
     }
 }
