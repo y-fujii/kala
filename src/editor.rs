@@ -7,6 +7,7 @@ pub struct Editor {
     buffer: Vec<u8>,
     cursor_x: usize,
     cursor_y: usize,
+    vi_cmd: bool,
 }
 
 pub enum Info {
@@ -35,6 +36,7 @@ impl Editor {
             buffer: Vec::new(),
             cursor_x: 0,
             cursor_y: 0,
+            vi_cmd: false,
         })
     }
 
@@ -42,7 +44,7 @@ impl Editor {
         self.buffer_mut().clear();
         let mut state = InputState::Normal;
         let mut buf = [0; 256];
-        let mut key = Vec::new();
+        let mut key = Vec::with_capacity(buf.len());
         loop {
             self.show_line(prompt)?;
 
@@ -140,36 +142,42 @@ impl Editor {
     }
 
     fn handle_key(&mut self, key: &[u8]) {
-        match key {
-            [0x08 | 0x7f] => {
+        match (self.vi_cmd, key) {
+            (false, [0x08 | 0x7f]) => {
                 if self.cursor_x > 0 {
                     let cursor_x = cmp::min(self.cursor_x, self.buffer().len());
                     self.buffer_mut().remove(cursor_x - 1);
                     self.cursor_x = cursor_x - 1;
                 }
             }
-            [0x20..0x7f] => {
+            (false, [0x20..0x7f]) => {
                 let cursor_x = cmp::min(self.cursor_x, self.buffer().len());
                 self.buffer_mut().insert(cursor_x, key[0]);
                 self.cursor_x = cursor_x + 1;
             }
-            [0x10] | b"\x1b[A" => {
+            (_, b"\x1b[A") | (false, [0x10]) | (true, [b'j']) => {
                 self.cursor_y = cmp::min(self.cursor_y + 1, self.history.len());
             }
-            [0x0e] | b"\x1b[B" => {
+            (_, b"\x1b[B") | (false, [0x0e]) | (true, [b'k']) => {
                 self.cursor_y = cmp::max(self.cursor_y, 1) - 1;
             }
-            [0x06] | b"\x1b[C" => {
+            (_, b"\x1b[C") | (false, [0x06]) | (true, [b'l']) => {
                 self.cursor_x = cmp::min(self.cursor_x + 1, self.buffer().len());
             }
-            [0x02] | b"\x1b[D" => {
+            (_, b"\x1b[D") | (false, [0x02]) | (true, [b'h' | 0x08 | 0x7f]) => {
                 self.cursor_x = cmp::max(self.cursor_x, 1) - 1;
             }
-            [0x01] => {
+            (false, [0x01]) | (true, [b'^' | b'0']) => {
                 self.cursor_x = 0;
             }
-            [0x05] => {
+            (false, [0x05]) | (true, [b'$']) => {
                 self.cursor_x = self.buffer().len();
+            }
+            (false, [0x1b]) => {
+                self.vi_cmd = true;
+            }
+            (true, [b'i']) => {
+                self.vi_cmd = false;
             }
             _ => (),
         }
