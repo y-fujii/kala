@@ -7,6 +7,20 @@ pub struct Evaluator {
     dir_stack: sync::Mutex<DirStack>,
 }
 
+enum Error {
+    Continue,
+    Break,
+    //Command(process::ExitStatus),
+    Io(io::Error),
+    Other,
+}
+
+impl From<io::Error> for Error {
+    fn from(e: io::Error) -> Error {
+        Error::Io(e)
+    }
+}
+
 // XXX
 type Local = Vec<sync::Mutex<Vec<Vec<u8>>>>;
 
@@ -49,10 +63,15 @@ impl Evaluator {
         for _ in 0..256 {
             local.push(sync::Mutex::new(Vec::new()));
         }
-        self.eval_stmt(stmt, &local, stdios)
+        match self.eval_stmt(stmt, &local, stdios) {
+            Ok(()) => Ok(()),
+            Err(Error::Other) => util::error(),
+            Err(Error::Io(e)) => Err(e),
+            Err(Error::Continue | Error::Break) => panic!(),
+        }
     }
 
-    fn eval_stmt(&self, mut root_stmt: &Stmt, local: &Local, mut stdios: Stdios) -> io::Result<()> {
+    fn eval_stmt(&self, mut root_stmt: &Stmt, local: &Local, mut stdios: Stdios) -> Result<(), Error> {
         // tail-call optimization by hand.
         loop {
             match root_stmt {
@@ -69,7 +88,7 @@ impl Evaluator {
                     let mut args = Vec::new();
                     self.eval_expr(&mut args, expr, local)?;
                     if args.len() != 1 {
-                        return util::error();
+                        return Err(Error::Other);
                     }
                     let path = ffi::OsStr::from_bytes(&args[0]);
                     match mode {
@@ -104,16 +123,33 @@ impl Evaluator {
                     let mut vals = Vec::new();
                     self.eval_expr(&mut vals, rhs, local)?;
                     if vals.len() != 1 {
-                        return util::error();
+                        return Err(Error::Other);
                     }
                     *local[*index].lock().unwrap() = vals;
                     return Ok(());
+                }
+                Stmt::While(cond, body) => {
+                    while let Ok(()) = self.eval_stmt(cond, local, stdios.try_clone()?) {
+                        match self.eval_stmt(body, local, stdios.try_clone()?) {
+                            Ok(()) => (),
+                            Err(Error::Continue) => continue,
+                            Err(Error::Break) => break,
+                            Err(e) => return Err(e),
+                        }
+                    }
+                    return Ok(());
+                }
+                Stmt::Continue => {
+                    return Err(Error::Continue);
+                }
+                Stmt::Break => {
+                    return Err(Error::Break);
                 }
             }
         }
     }
 
-    fn eval_expr(&self, dst: &mut Vec<Vec<u8>>, expr: &Expr, local: &Local) -> io::Result<()> {
+    fn eval_expr(&self, dst: &mut Vec<Vec<u8>>, expr: &Expr, local: &Local) -> Result<(), Error> {
         match expr {
             Expr::Null => (),
             Expr::Word(s) => dst.push(s.clone()),
@@ -162,9 +198,9 @@ impl Evaluator {
         Ok(())
     }
 
-    fn eval_command(&self, args: Vec<Vec<u8>>, stdios: Stdios) -> io::Result<()> {
+    fn eval_command(&self, args: Vec<Vec<u8>>, stdios: Stdios) -> Result<(), Error> {
         if args.len() < 1 {
-            return util::error();
+            return Err(Error::Other);
         }
         match &*args[0] {
             b"cd" => {
@@ -196,7 +232,11 @@ impl Evaluator {
                 proc.stdin(stdios.0);
                 proc.stdout(stdios.1);
                 proc.stderr(stdios.2);
-                proc.spawn()?.wait()?;
+                let status = proc.spawn()?.wait()?;
+                if !status.success() {
+                    //return Err(Error::Command(status));
+                    return Err(Error::Other);
+                }
             }
         }
         Ok(())

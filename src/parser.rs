@@ -15,6 +15,9 @@ pub enum Stmt {
     Pipe(Box<Stmt>, Box<Stmt>),
     Seq(Box<Stmt>, Box<Stmt>),
     Let(Vec<u8>, usize, Box<Expr>),
+    While(Box<Stmt>, Box<Stmt>),
+    Continue,
+    Break,
 }
 
 #[derive(Debug)]
@@ -101,6 +104,9 @@ fn parse_stmt_redir_in(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
 }
 
 // stmt_prim := "let" WORD "=" expr_pair
+//            | "while" stmt_pipe "{" stmt_seq "}"
+//            | "continue"
+//            | "break"
 //            | expr_pair
 fn parse_stmt_prim(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
     match lexer.peek() {
@@ -114,6 +120,26 @@ fn parse_stmt_prim(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
             };
             let rhs = parse_expr_pair(lexer)?;
             Some(Box::new(Stmt::Let(lhs.into(), !0, rhs)))
+        }
+        Token::While => {
+            lexer.next();
+            let cond = parse_stmt_pipe(lexer)?;
+            let Token::BraceL = lexer.next() else {
+                return None;
+            };
+            let body = parse_stmt_seq(lexer)?;
+            let Token::BraceR = lexer.next() else {
+                return None;
+            };
+            Some(Box::new(Stmt::While(cond, body)))
+        }
+        Token::Continue => {
+            lexer.next();
+            Some(Box::new(Stmt::Continue))
+        }
+        Token::Break => {
+            lexer.next();
+            Some(Box::new(Stmt::Break))
         }
         _ => {
             let expr = parse_expr_pair(lexer)?;

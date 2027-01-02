@@ -10,9 +10,14 @@ pub enum Token<'a> {
     Semicolon,
     BracketL,
     BracketR,
+    BraceL,
+    BraceR,
     Caret,
     Equal,
     Let,
+    While,
+    Continue,
+    Break,
     End,
 }
 
@@ -59,6 +64,16 @@ impl<'a> Lexer<'a> {
                 self.caret = true;
                 Token::BracketR
             }
+            Some(b'{') => {
+                self.index += 1;
+                self.caret = false;
+                Token::BraceL
+            }
+            Some(b'}') => {
+                self.index += 1;
+                self.caret = false;
+                Token::BraceR
+            }
             Some(b';') | Some(b'\n') => {
                 self.index += 1;
                 self.caret = false;
@@ -98,12 +113,15 @@ impl<'a> Lexer<'a> {
                 } else {
                     let terms = [b'\t', b'\n', b' ', b'"', b'$', b';', b'[', b']', b'^'];
                     match self.get_until(|c| terms.binary_search(&c).is_ok()) {
-                        b"let" => Token::Let,
                         b">>" => Token::RedirA,
                         b">|" => Token::RedirI,
                         b"|>" => Token::RedirO,
                         b"|" => Token::Pipe,
                         b"=" => Token::Equal,
+                        b"let" => Token::Let,
+                        b"while" => Token::While,
+                        b"continue" => Token::Continue,
+                        b"break" => Token::Break,
                         s => {
                             self.caret = true;
                             Token::Word(s)

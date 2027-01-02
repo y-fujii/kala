@@ -24,7 +24,7 @@ fn resolve_stmt(stmt: &mut Stmt, scope: &mut Scope) -> Option<()> {
             resolve_stmt(rhs, scope)?;
             scope.truncate(len);
         }
-        Stmt::Seq(lhs, rhs) => {
+        Stmt::Seq(lhs, rhs) | Stmt::While(lhs, rhs) => {
             resolve_stmt(lhs, scope)?;
             resolve_stmt(rhs, scope)?;
         }
@@ -32,6 +32,8 @@ fn resolve_stmt(stmt: &mut Stmt, scope: &mut Scope) -> Option<()> {
             resolve_expr(rhs, scope)?;
             *index = scope.len();
             scope.push((label.clone(), *index));
+        }
+        Stmt::Continue | Stmt::Break => {
         }
     }
     Some(())
