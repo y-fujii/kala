@@ -29,8 +29,10 @@ fn resolve_stmt(stmt: &mut Stmt, scope: &mut Scope, in_loop: bool) -> Option<()>
             resolve_stmt(rhs, scope, in_loop)?;
         }
         Stmt::While(cond, body) => {
+            let len = scope.len();
             resolve_stmt(cond, scope, in_loop)?;
             resolve_stmt(body, scope, true)?;
+            scope.truncate(len);
         }
         Stmt::Let(label, index, rhs) => {
             resolve_expr(rhs, scope)?;
