@@ -37,6 +37,10 @@ fn resolve_stmt(stmt: &mut Stmt, scope: &mut Scope, in_loop: bool) -> Option<()>
             *index = scope.len();
             scope.push((label.clone(), *index));
         }
+        Stmt::Set(label, index, rhs) => {
+            resolve_expr(rhs, scope)?;
+            *index = find_variable(label, scope)?;
+        }
         Stmt::Continue | Stmt::Break => {
             if !in_loop {
                 return None;
@@ -50,8 +54,7 @@ fn resolve_expr(expr: &mut Expr, scope: &mut Scope) -> Option<()> {
     match expr {
         Expr::Null | Expr::Word(_) => (),
         Expr::Variable(label, index) => {
-            let (_, v) = scope.iter().rev().find(|(k, _)| k == label)?;
-            *index = *v;
+            *index = find_variable(label, scope)?;
         }
         Expr::Subst(stmt) => {
             let len = scope.len();
@@ -64,4 +67,9 @@ fn resolve_expr(expr: &mut Expr, scope: &mut Scope) -> Option<()> {
         }
     }
     Some(())
+}
+
+fn find_variable(label: &[u8], scope: &Scope) -> Option<usize> {
+    let (_, v) = scope.iter().rev().find(|(k, _)| k == label)?;
+    Some(*v)
 }

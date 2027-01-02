@@ -71,7 +71,9 @@ impl Evaluator {
         }
     }
 
-    fn eval_stmt(&self, mut root_stmt: &Stmt, local: &Local, mut stdios: Stdios) -> Result<(), Error> {
+    fn eval_stmt(
+        &self, mut root_stmt: &Stmt, local: &Local, mut stdios: Stdios,
+    ) -> Result<(), Error> {
         // tail-call optimization by hand.
         loop {
             match root_stmt {
@@ -119,7 +121,7 @@ impl Evaluator {
                     self.eval_stmt(lhs, local, stdios.try_clone()?)?;
                     root_stmt = rhs;
                 }
-                Stmt::Let(_, index, rhs) => {
+                Stmt::Let(_, index, rhs) | Stmt::Set(_, index, rhs) => {
                     let mut vals = Vec::new();
                     self.eval_expr(&mut vals, rhs, local)?;
                     if vals.len() != 1 {

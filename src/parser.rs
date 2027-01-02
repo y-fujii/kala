@@ -15,6 +15,7 @@ pub enum Stmt {
     Pipe(Box<Stmt>, Box<Stmt>),
     Seq(Box<Stmt>, Box<Stmt>),
     Let(Vec<u8>, usize, Box<Expr>),
+    Set(Vec<u8>, usize, Box<Expr>),
     While(Box<Stmt>, Box<Stmt>),
     Continue,
     Break,
@@ -110,7 +111,7 @@ fn parse_stmt_redir_in(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
 //            | expr_pair
 fn parse_stmt_prim(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
     match lexer.peek() {
-        Token::Let => {
+        t @ (Token::Let | Token::Set) => {
             lexer.next();
             let Token::Variable(lhs) = lexer.next() else {
                 return None;
@@ -119,7 +120,11 @@ fn parse_stmt_prim(lexer: &mut lexer::Lexer) -> Option<Box<Stmt>> {
                 return None;
             };
             let rhs = parse_expr_pair(lexer)?;
-            Some(Box::new(Stmt::Let(lhs.into(), !0, rhs)))
+            Some(Box::new(match t {
+                Token::Let => Stmt::Let(lhs.into(), !0, rhs),
+                Token::Set => Stmt::Set(lhs.into(), !0, rhs),
+                _ => panic!(),
+            }))
         }
         Token::While => {
             lexer.next();
