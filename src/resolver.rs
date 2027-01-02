@@ -30,7 +30,7 @@ fn resolve_stmt(stmt: &mut Stmt, scope: &mut Scope, in_loop: bool) -> Option<()>
         }
         Stmt::While(cond, body) => {
             let len = scope.len();
-            resolve_stmt(cond, scope, in_loop)?;
+            resolve_stmt(cond, scope, false)?;
             resolve_stmt(body, scope, true)?;
             scope.truncate(len);
         }
